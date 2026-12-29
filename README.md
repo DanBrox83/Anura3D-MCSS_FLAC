@@ -1,4 +1,4 @@
 Modification of publicly available Anura3D Mohr-Coulomb strain softening external soil model: https://github.com/CriticalSoilModels/MohrCoulomb_StrainSoft. Specifically,
 strain softening parameter is defined in accordance with definition of FLAC strain softening constitutive model: https://docs.itascacg.com/flac3d700/common/models/ssoft/doc/modelssoft.html.
 In the supplementary files, an Anura3D triaxial test .gid file is included, as are MATLAB and FLAC2D simulation files for the same triaxial test so the outputs can be 
-compared.
+compared.  As a technical note, it was observed that when the softening derivative |dphi/dkappa| (phi is Mohr-Coulomb friction angle, kappa is softening parameter) exceeded some critical level, triaxial test simulation outputs were not physically reasonable in the sense that Kuhn-Tucker conditions were violated.
