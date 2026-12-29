@@ -1,0 +1,243 @@
+
+; ==================================================
+; PLANE-STRAIN DRAINED TRIAXIAL COMPRESSION TEST
+; Strain-softening Mohr-Coulomb
+; FLAC2D 9.0
+;
+; Compression stresses and strains are negative.
+;
+; Plane strain (FLAC2D default):
+;   eps_zz = 0
+;   sigma_zz is free to evolve.
+; ==================================================
+
+model new
+model large-strain off
+
+; --------------------------------------------------
+; Parameters: m and kPa
+; --------------------------------------------------
+
+[global sig3 = 50.0]
+[global E = 25000.0]
+[global nu = 0.25]
+[global coh = 0.0]
+[global phi = 30.0]
+[global dil = 0.0]
+[global vy = -1.0e-5]
+
+; --------------------------------------------------
+; Mesh: width = 1 m, height = 2 m
+; --------------------------------------------------
+
+zone create quadrilateral ...
+    point 0 (0,0) point 1 (1,0) ...
+    point 2 (0,2) point 3 (1,2) ...
+    size 1 1
+
+zone face skin
+
+; --------------------------------------------------
+; Strain-softening Mohr-Coulomb model
+; --------------------------------------------------
+
+zone cmodel assign strain-softening
+
+zone property young [E] poisson [nu] ...
+    cohesion [coh] friction [phi] ...
+    dilation [dil] tension 0
+
+; --------------------------------------------------
+; Softening tables
+; Independent variable = accumulated plastic shear strain
+; --------------------------------------------------
+
+table 'coh' add ...
+    (0.000,0.0) ...
+    (0.010,0.0) ...
+    (0.030,0.0)
+
+table 'fric' add ...
+    (0.000,30.0) ...
+    (0.010,30.0) ...
+    (0.030,20.0)
+
+table 'dil' add ...
+    (0.000,0.0) ...
+    (0.010,0.0) ...
+    (0.030,0.0)
+
+zone property table-cohesion 'coh' ...
+    table-friction 'fric' ...
+    table-dilation 'dil'
+
+; --------------------------------------------------
+; Initial isotropic compressive stress
+; --------------------------------------------------
+
+zone initialize stress xx [-sig3] ...
+    yy [-sig3] zz [-sig3]
+
+; --------------------------------------------------
+; Boundary conditions
+; --------------------------------------------------
+
+; Left boundary: zero horizontal displacement
+zone face apply velocity-x 0 ...
+    range position-x 0
+
+; Bottom boundary: zero vertical displacement
+zone face apply velocity-y 0 ...
+    range position-y 0
+
+; --------------------------------------------------
+; Stage 1: establish confining pressure
+; --------------------------------------------------
+
+; Right boundary: horizontal confining pressure
+zone face apply stress-normal [-sig3] ...
+    range position-x 1
+
+; Top boundary: vertical confining pressure
+zone face apply stress-normal [-sig3] ...
+    range position-y 2
+
+model solve ratio-local 1e-5
+
+; --------------------------------------------------
+; Verify initial strains
+; --------------------------------------------------
+
+fish define check_strains
+    local z = zone.near(0.5,1.0)
+
+    io.out('Horizontal strain increment = ' + ...
+        string(zone.strain.inc.xx(z)))
+
+    io.out('Axial strain increment = ' + ...
+        string(zone.strain.inc.yy(z)))
+
+    io.out('Out-of-plane strain increment = ' + ...
+        string(zone.strain.inc.zz(z)))
+
+    io.out('Volumetric strain increment = ' + ...
+        string(zone.strain.vol.inc(z)))
+end
+
+[check_strains]
+
+; --------------------------------------------------
+; Stage 2: axial compression
+; --------------------------------------------------
+
+; Remove vertical confining pressure
+zone face apply-remove stress-normal ...
+    range position-y 2
+
+; Apply prescribed axial velocity
+zone face apply velocity-y [vy] ...
+    range position-y 2
+
+; --------------------------------------------------
+; History functions
+; Monitoring zone at specimen centre
+; --------------------------------------------------
+
+fish define axial_stress
+    axial_stress = ...
+        -zone.stress.yy(zone.near(0.5,1.0))
+end
+
+fish define deviatoric_stress
+    local z = zone.near(0.5,1.0)
+
+    deviatoric_stress = ...
+        zone.stress.xx(z) - zone.stress.yy(z)
+end
+
+fish define out_of_plane_stress
+    local z = zone.near(0.5,1.0)
+
+    out_of_plane_stress = ...
+        -zone.stress.zz(z)
+end
+
+fish define axial_strain
+    axial_strain = ...
+        -(gp.disp.y(gp.near(0.5,2.0)) ...
+        - gp.disp.y(gp.near(0.5,0.0)))/2.0 ...
+        +0.001
+end
+
+fish define volumetric_strain
+    local z = zone.near(0.5,1.0)
+
+    volumetric_strain = ...
+        -zone.strain.vol.inc(z)
+end
+
+fish define mean_effective_stress
+    local z = zone.near(0.5,1.0)
+
+    mean_effective_stress = -( ...
+        zone.stress.xx(z) + ...
+        zone.stress.yy(z) + ...
+        zone.stress.zz(z))/3.0
+end
+
+; --------------------------------------------------
+; Current friction angle
+; --------------------------------------------------
+
+fish define friction_angle
+    local z = zone.near(0.5,1.0)
+
+    friction_angle = zone.prop(z,'friction')
+end
+
+; --------------------------------------------------
+; Current dilation angle
+; --------------------------------------------------
+
+fish define dilation_angle
+    local z = zone.near(0.5,1.0)
+
+    dilation_angle = zone.prop(z,'dilation')
+end
+
+; --------------------------------------------------
+; Accumulated plastic shear strain
+; --------------------------------------------------
+
+fish define plastic_shear_strain
+    local z = zone.near(0.5,1.0)
+
+    plastic_shear_strain = ...
+        zone.prop(z,'strain-shear-plastic')
+end
+
+; --------------------------------------------------
+; Histories
+; --------------------------------------------------
+
+history interval 10
+
+fish history axial_stress
+fish history deviatoric_stress
+fish history out_of_plane_stress
+fish history axial_strain
+fish history volumetric_strain
+fish history mean_effective_stress
+fish history friction_angle
+fish history dilation_angle
+fish history plastic_shear_strain
+
+model history mechanical ratio
+
+; --------------------------------------------------
+; Run loading stage
+; --------------------------------------------------
+
+model cycle 10000
+
+model save "SSoft_plane_strain_triaxial"
